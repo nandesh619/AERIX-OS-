@@ -70,12 +70,10 @@ jobs:
           OUT="${GITHUB_WORKSPACE}/out"
           mkdir -p "$OUT"
           make -C kernel O="$OUT" ARCH=arm64 RMP6768_defconfig
-          # The upstream script resolves its repository root with git; run it
-          # from the kernel checkout so configs/ and scripts/ resolve correctly.
           cd kernel
           bash scripts/potatostation-config.sh "$OUT/.config"
           EXPECTED_KERNELRELEASE='4.14.311-Quark-Fusion-g7cc51fe9352a'
-          ACTUAL_KERNELRELEASE="$(make --no-print-directory O="$OUT" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32}" CC=clang CLANG_TRIPLE=aarch64-linux-gnu- kernelrelease)"
+          ACTUAL_KERNELRELEASE="$(make --no-print-directory O="$OUT" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32}" CC=clang CLANG_TRIPLE=aarch64-linux-gnu- kernelrelease 2>/dev/null | tail -n 1)"
           echo "Kernel release: $ACTUAL_KERNELRELEASE"
           test "$ACTUAL_KERNELRELEASE" = "$EXPECTED_KERNELRELEASE"
           cp "$OUT/.config" "$OUT/aerix-build33-baseline.config"
@@ -109,7 +107,7 @@ jobs:
             echo "AERIX Build33 baseline"
             echo "Kernel source: nandesh619/android_kernel_realme_server"
             echo "Kernel source commit: 02f1556da14b2bb4fe34413ac2713a9ecee4f802"
-            echo "Kernel release: $(make --no-print-directory -C kernel O="$OUT" ARCH=arm64 kernelrelease)"
+            echo "Kernel release: $(make --no-print-directory -C kernel O="$OUT" ARCH=arm64 kernelrelease 2>/dev/null | tail -n 1)"
             echo "Build config script: source-pinned scripts/potatostation-config.sh"
             echo "KernelSU-Next: e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a"
             clang/bin/clang --version | head -n 1
