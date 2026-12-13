@@ -89,7 +89,6 @@ jobs:
           test -s "$RUNNER_TEMP/base-boot/dtb"
           echo "Base image components:"
           find "$RUNNER_TEMP/base-boot" -maxdepth 1 -type f -printf '%f %s bytes\\n'
-          cmp "$RUNNER_TEMP/base-boot/ramdisk" "$RUNNER_TEMP/base-boot/ramdisk"
           echo "Original ramdisk and DTB will be retained byte-for-byte."
 
       - name: Repack boot image using extracted original metadata
@@ -119,6 +118,10 @@ jobs:
           python3 "$TOOLS/unpack_bootimg.py" --boot_img "$RUNNER_TEMP/aerix-boot.img" --out "$RUNNER_TEMP/repacked-boot"
           cmp "$BASE/ramdisk" "$RUNNER_TEMP/repacked-boot/ramdisk"
           cmp "$BASE/dtb" "$RUNNER_TEMP/repacked-boot/dtb"
+          if [ "$(stat -c %s "$RUNNER_TEMP/aerix-boot.img")" -gt 33554432 ]; then
+            echo "::error::Repacked boot image exceeds the 32 MiB boot partition size."
+            exit 1
+          fi
           python3 scripts/boot-image-metadata.py "$RUNNER_TEMP/aerix-boot.img" "$RUNNER_TEMP/repacked.env"
           grep -Fx "AERIX_CMDLINE=$AERIX_CMDLINE" "$RUNNER_TEMP/repacked.env"
           grep -Fx "AERIX_OS_VERSION=$AERIX_OS_VERSION" "$RUNNER_TEMP/repacked.env"
