@@ -1,0 +1,22 @@
+# Android / Soong / Ninja outputs
+out/
+.cache/
+ccache/
+ prebuilts/clang/host/linux-x86/
+
+# Local build and signing material
+*.img
+*.zip
+*.apk
+*.aab
+*.pem
+*.pk8
+*.key
+*.jks
+*.keystore
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local
