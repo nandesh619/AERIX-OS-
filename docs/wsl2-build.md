@@ -91,3 +91,16 @@ sha256sum /mnt/c/AERIX-artifacts/* > /mnt/c/AERIX-artifacts/SHA256SUMS.txt
 ```
 
 Do not flash until the exact device variant, boot/recovery compatibility, AVB state, backup and recovery path have been checked. No script in this repository flashes the tablet.
+
+
+## Free cloud CI strategy
+
+The public GitHub-hosted runner is not a viable full Android ROM build host for this project. Its standard runner disk and memory limits are far below the published AOSP workstation guidance. Do not try to work around this by caching or splitting the full source tree across unrelated jobs.
+
+AERIX uses free GitHub Actions for bounded validation tasks:
+- `.github/workflows/validate-project.yml`: XML, shell syntax and required-file checks.
+- `.github/workflows/kernel-config-ci.yml`: fetches the RMP6768 kernel source, resolves the base defconfig plus the experimental AERIX fragment, checks critical SELinux/storage/seccomp settings, and uploads the resolved config for seven days.
+
+The kernel workflow is a **Kconfig validation job only**. It does not compile a bootable kernel, build the Android ROM, or prove that Docker works. It is intentionally bounded to avoid pretending a small free runner can host a full Android build.
+
+A full kernel compile may be considered as a separate experiment only after verifying the exact toolchain and remaining runner disk. A full ROM build remains deferred until a suitable free compute/storage environment is actually available.
