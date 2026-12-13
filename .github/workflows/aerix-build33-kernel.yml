@@ -50,12 +50,13 @@ jobs:
           KSU_COMMIT: e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a
         run: |
           curl -fsSL https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh -o /tmp/kernelsu-next-setup.sh
+          cd kernel
           bash /tmp/kernelsu-next-setup.sh "$KSU_COMMIT"
-          test -d kernel/KernelSU-Next/.git
-          test -f kernel/KernelSU-Next/kernel/Kconfig
-          test -f kernel/drivers/kernelsu/Kconfig
-          test -L kernel/drivers/kernelsu
-          test "$(git -C kernel/KernelSU-Next rev-parse HEAD)" = "$KSU_COMMIT"
+          test -d KernelSU-Next/.git
+          test -f KernelSU-Next/kernel/Kconfig
+          test -f drivers/kernelsu/Kconfig
+          test -L drivers/kernelsu
+          test "$(git -C KernelSU-Next rev-parse HEAD)" = "$KSU_COMMIT"
 
       - name: Configure and verify Build33 baseline
         run: |
