@@ -1,0 +1,25 @@
+name: Validate AERIX project files
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install validators
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+      - name: Validate local manifest XML
+        run: xmllint --noout manifests/aerix_rmp6768.xml
+      - name: Validate shell scripts
+        run: bash -n scripts/*.sh
+      - name: Check required files
+        run: |
+          test -s kernel/configs/aerix-container.fragment
+          test -s docs/build-guide.md
+          test -s docs/wsl2-build.md
