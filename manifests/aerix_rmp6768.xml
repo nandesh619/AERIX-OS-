@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
   <!-- Candidate AERIX device manifest for ArrowOS 13.1.
-       Branch refs must be resolved to commit SHAs before a release. -->
+       The ArrowOS arrow.xml already supplies hardware/mediatek and
+       device/mediatek/sepolicy_vndr; do not duplicate those project paths.
+       Resolve branch refs to commit SHAs after a successful repo sync. -->
   <remote name="aerix-device"
           fetch="https://github.com/Realme-Pad-Dev/"
           revision="refs/heads/arrow-13.1" />
@@ -17,14 +19,4 @@
   <project name="android_kernel_realme_RMP6768"
            path="kernel/realme/RMP6768"
            remote="aerix-device" />
-
-  <project name="android_hardware_mediatek"
-           path="hardware/mediatek"
-           remote="arrow"
-           revision="refs/heads/arrow-13.1" />
-
-  <project name="android_device_mediatek_sepolicy_vndr"
-           path="device/mediatek/sepolicy_vndr"
-           remote="arrow"
-           revision="refs/heads/arrow-13.1" />
 </manifest>
