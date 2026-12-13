@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Validate an Android boot v2 image and emit lossless mkbootimg metadata."""
-import os
 import struct
 import sys
 from pathlib import Path
@@ -23,11 +22,15 @@ if page_size != 2048:
     raise SystemExit(f"Unexpected page size {page_size}; expected 2048")
 if second_size:
     raise SystemExit("Boot image contains a second-stage bootloader; refusing lossy repack")
-board = image[48:64].split(b"\\0", 1)[0].decode("ascii")
-cmdline = image[64:576].split(b"\\0", 1)[0].decode("ascii")
-extra = image[608:1632].split(b"\\0", 1)[0].decode("ascii")
+
+# RMP6768 BoardConfig: base 0x40078000 plus the device's declared offsets.
+expected = (0x40080000, 0x47c80000, 0x4bc80000, 0x4bc80000)
+if (k_addr, r_addr, tags_addr) != expected[:3]:
+    raise SystemExit("Kernel/ramdisk/tags load addresses do not match RMP6768 BoardConfig")
+board = image[48:64].split(b"\0", 1)[0].decode("ascii")
+cmdline = image[64:576].split(b"\0", 1)[0].decode("ascii")
+extra = image[608:1632].split(b"\0", 1)[0].decode("ascii")
 recovery_dtbo_size = struct.unpack_from("<I", image, 1632)[0]
-recovery_dtbo_offset = struct.unpack_from("<Q", image, 1636)[0]
 header_size = struct.unpack_from("<I", image, 1644)[0]
 dtb_size = struct.unpack_from("<I", image, 1648)[0]
 dtb_addr = struct.unpack_from("<Q", image, 1652)[0]
@@ -38,6 +41,8 @@ if header_size != 1660:
     raise SystemExit(f"Unexpected v2 header size {header_size}")
 if not k_size or not r_size or not dtb_size:
     raise SystemExit("Kernel, ramdisk and embedded DTB must all be present")
+if dtb_addr != expected[3]:
+    raise SystemExit("DTB load address does not match RMP6768 BoardConfig")
 
 def align(value, alignment):
     return (value + alignment - 1) // alignment * alignment
@@ -56,8 +61,7 @@ month = os_word & 0xf
 if month < 1 or month > 12:
     raise SystemExit(f"Invalid encoded OS patch month: {month}")
 
-# Use base=0 and absolute load addresses as offsets. This reproduces the
-# original physical addresses without guessing the original base value.
+# base=0 plus absolute addresses as offsets preserves physical load addresses.
 values = {
     "AERIX_BOARD": board,
     "AERIX_CMDLINE": (cmdline + " " + extra).strip(),
@@ -71,9 +75,9 @@ values = {
 }
 with open(sys.argv[2], "a", encoding="utf-8") as env:
     for key, value in values.items():
-        if "\\n" in value or "\\r" in value:
+        if "\n" in value or "\r" in value:
             raise SystemExit(f"Unsafe newline in {key}")
-        env.write(f"{key}={value}\\n")
+        env.write(f"{key}={value}\n")
 
 print(f"Validated Android boot v2: board={board!r}, kernel={k_size}, ramdisk={r_size}, DTB={dtb_size}")
 print(f"Preserving cmdline={values['AERIX_CMDLINE']!r}")
