@@ -14,6 +14,15 @@ fi
 mkdir -p "$ROOT"
 cd "$ROOT"
 
+avail_kb=$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')
+avail_gb=$((avail_kb / 1024 / 1024))
+MIN_SYNC_GB="${AERIX_MIN_SYNC_FREE_GB:-400}"
+echo "Available disk before sync: ${avail_gb} GiB (required: ${MIN_SYNC_GB} GiB)"
+if (( avail_gb < MIN_SYNC_GB )); then
+  echo "Not enough free disk for a safe Android source checkout/build. Free space or expand the WSL virtual disk before syncing." >&2
+  exit 2
+fi
+
 if [[ ! -d .repo ]]; then
   repo init -u "$MANIFEST_URL" -b "$BRANCH"
 else
