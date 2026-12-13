@@ -99,3 +99,32 @@ See `manifests/aerix_rmp6768.xml`. This is a candidate branch-based manifest, no
 - proprietary blob redistribution rights.
 
 **Next action:** sync the candidate source on a capable Linux build host, resolve all project revisions, fix any dependency gaps, merge the AERIX container config fragment, then build without flashing. Device flashing waits until a verified image, checksums, backup and recovery plan exist.
+
+
+## Follow-up audit (13 December 2026)
+
+A deeper read of the full RMP6768 defconfig confirmed additional container gaps:
+- `CONFIG_BLK_CGROUP` is disabled.
+- `CONFIG_CFS_BANDWIDTH` is disabled.
+- `CONFIG_USER_NS` is disabled.
+- `CONFIG_CGROUP_PIDS` and `CONFIG_CGROUP_DEVICE` are disabled.
+- `CONFIG_CGROUP_NS` is not present as an enabled setting in the checked-in defconfig.
+- `CONFIG_NETFILTER_XT_MATCH_ADDRTYPE` is disabled, which may matter for Docker's iptables rules.
+- `CONFIG_BRIDGE_NETFILTER=m`; the experimental AERIX fragment requests built-in support.
+
+The defconfig already includes memory cgroups, cpusets, cgroup freezer, cpu accounting, network namespaces, veth, bridge, IPv4 NAT/masquerade, seccomp filter, OverlayFS, ext4 and FUSE. These are source-config observations, not runtime tests.
+
+### Manifest correction
+
+The first local manifest redundantly declared `hardware/mediatek` and `device/mediatek/sepolicy_vndr`, even though ArrowOS 13.1's `arrow.xml` already declares both project paths. The manifest has been corrected to add only the three Realme Pad device/vendor/kernel projects. This removes a known duplicate-project-path sync hazard.
+
+### New AERIX files
+
+- `kernel/configs/aerix-container.fragment`: experimental optional kernel config fragment. It does not turn Docker support on by itself. Run the kernel's Kconfig resolution step and inspect the final config; unknown or unavailable symbols may be dropped.
+- `docs/build-guide.md`: source sync, revision locking, safe build and release-gate procedure.
+
+### Current execution boundary
+
+The three Realme Pad source branches named by the manifest were rechecked and each currently exposes `arrow-13.1`. The product makefile confirms `PRODUCT_NAME := arrow_RMP6768`, so `lunch arrow_RMP6768-userdebug` is the expected product target.
+
+No Linux build host has been provisioned in this task, and no multi-gigabyte `repo sync`, Kconfig merge, kernel compile or ROM build has been run. The manifest and config fragment are source-reviewed candidates only.
