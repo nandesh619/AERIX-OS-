@@ -4,9 +4,9 @@ The Android ROM is compiled inside Ubuntu on WSL2, not with Windows-native tools
 
 ## Hardware reality check
 
-AOSP's published workstation guidance calls for a 64-bit x86 Linux host, roughly 400 GB free disk for checkout plus build output, and 64 GB RAM as the recommended baseline. Some Android 13 device builds can complete with less, but expect longer builds and possible memory failures. Plan for at least 400–500 GB free on the WSL virtual disk and preferably 32–64 GB RAM. See the official AOSP requirements: https://source.android.com/docs/setup/start/requirements.
+AOSP's published workstation guidance calls for a 64-bit x86 Linux host, at least 400 GB free disk for checkout plus build output, and 64 GB RAM. Your known 16 GB host is below that guidance. A device-specific Android 13 build might be attempted with low parallelism and swap, but it is experimental: expect very long builds, memory pressure, or failure. Disk capacity is the first hard gate; RAM is a major risk. See the official AOSP requirements: https://source.android.com/docs/setup/start/requirements.
 
-Before syncing, check Windows has enough SSD space and that the WSL virtual disk can expand. Do not start a full sync on a nearly-full Windows drive.
+Before syncing, check Windows has at least 400 GB free on the drive hosting WSL and that the WSL virtual disk can expand. Do not start a full sync on a nearly-full Windows drive. Run `bash scripts/check-wsl-host.sh` after cloning the project and review the output first.
 
 ## 1. Install WSL2 Ubuntu
 
@@ -26,12 +26,12 @@ Create or edit `%UserProfile%\.wslconfig` in Windows. Example only; set values b
 
 ```ini
 [wsl2]
-memory=24GB
-processors=6
-swap=16GB
+memory=10GB
+processors=4
+swap=8GB
 ```
 
-Then run `wsl --shutdown` in PowerShell and reopen Ubuntu. Do not assign more RAM than Windows can spare.
+For your known 16 GB RAM / 4-thread i5-7400 PC, start with this conservative example rather than allocating more memory than the machine has. WSL2 will leave some RAM for Windows. Then run `wsl --shutdown` in PowerShell and reopen Ubuntu. The 8 GB swap is a safety buffer, not a substitute for RAM.
 
 ## 3. Download AERIX project files
 
