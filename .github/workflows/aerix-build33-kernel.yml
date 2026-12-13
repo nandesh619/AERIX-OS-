@@ -60,20 +60,26 @@ jobs:
 
       - name: Configure and verify Build33 baseline
         run: |
+          set -euo pipefail
           export PATH="${PWD}/clang/bin:${PWD}/los-4.9-32/bin:${PWD}/los-4.9-64/bin:${PATH}"
           export ARCH=arm64
           export CC=clang
           export CLANG_TRIPLE=aarch64-linux-gnu-
           export CROSS_COMPILE="${PWD}/los-4.9-64/bin/aarch64-linux-android-"
           export CROSS_COMPILE_ARM32="${PWD}/los-4.9-32/bin/arm-linux-androideabi-"
-          make -C kernel O=out ARCH=arm64 RMP6768_defconfig
-          bash kernel/scripts/potatostation-config.sh out/.config
+          OUT="${GITHUB_WORKSPACE}/out"
+          mkdir -p "$OUT"
+          make -C kernel O="$OUT" ARCH=arm64 RMP6768_defconfig
+          # The upstream script resolves its repository root with git; run it
+          # from the kernel checkout so configs/ and scripts/ resolve correctly.
+          cd kernel
+          bash scripts/potatostation-config.sh "$OUT/.config"
           EXPECTED_KERNELRELEASE='4.14.311-Quark-Fusion-g7cc51fe9352a'
-          ACTUAL_KERNELRELEASE="$(make --no-print-directory -C kernel O=out ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32}" CC=clang CLANG_TRIPLE=aarch64-linux-gnu- kernelrelease)"
+          ACTUAL_KERNELRELEASE="$(make --no-print-directory O="$OUT" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" CROSS_COMPILE_ARM32="${CROSS_COMPILE_ARM32}" CC=clang CLANG_TRIPLE=aarch64-linux-gnu- kernelrelease)"
           echo "Kernel release: $ACTUAL_KERNELRELEASE"
           test "$ACTUAL_KERNELRELEASE" = "$EXPECTED_KERNELRELEASE"
-          cp out/.config out/aerix-build33-baseline.config
-          grep -E '^(CONFIG_(NAMESPACES|UTS_NS|IPC_NS|PID_NS|NET_NS|USER_NS|CGROUPS|CGROUP_PIDS|CGROUP_DEVICE|CGROUP_CPUACCT|CGROUP_SCHED|CGROUP_FREEZER|CPUSETS|MEMCG|BLK_CGROUP|OVERLAY_FS|EXT4_FS|FUSE_FS|TMPFS|SECCOMP|SECCOMP_FILTER|VETH|BRIDGE|NETFILTER|NF_NAT|IP_NF_NAT|SECURITY_SELINUX|SECURITY_SELINUX_DEVELOP|KSU|KSU_MANUAL_HOOK)=)' out/.config
+          cp "$OUT/.config" "$OUT/aerix-build33-baseline.config"
+          grep -E '^(CONFIG_(NAMESPACES|UTS_NS|IPC_NS|PID_NS|NET_NS|USER_NS|CGROUPS|CGROUP_PIDS|CGROUP_DEVICE|CGROUP_CPUACCT|CGROUP_SCHED|CGROUP_FREEZER|CPUSETS|MEMCG|BLK_CGROUP|OVERLAY_FS|EXT4_FS|FUSE_FS|TMPFS|SECCOMP|SECCOMP_FILTER|VETH|BRIDGE|NETFILTER|NF_NAT|IP_NF_NAT|SECURITY_SELINUX|SECURITY_SELINUX_DEVELOP|KSU|KSU_MANUAL_HOOK)=)' "$OUT/.config"
 
       - name: Compile Build33 baseline kernel
         env:
@@ -81,27 +87,29 @@ jobs:
           KBUILD_BUILD_HOST: github-actions
           KBUILD_BUILD_USER: aerix
         run: |
+          set -euo pipefail
           export PATH="${PWD}/clang/bin:${PWD}/los-4.9-32/bin:${PWD}/los-4.9-64/bin:${PATH}"
-          make -C kernel -j"$(nproc)" O="${PWD}/out" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="${PWD}/los-4.9-64/bin/aarch64-linux-android-" CROSS_COMPILE_ARM32="${PWD}/los-4.9-32/bin/arm-linux-androideabi-" LLVM=1 LD=ld.lld AS=llvm-as AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump CONFIG_NO_ERROR_ON_MISMATCH=y CONFIG_DEBUG_SECTION_MISMATCH=y
+          make -C kernel -j"$(nproc)" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE="${PWD}/los-4.9-64/bin/aarch64-linux-android-" CROSS_COMPILE_ARM32="${PWD}/los-4.9-32/bin/arm-linux-androideabi-" LLVM=1 LD=ld.lld AS=llvm-as AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump CONFIG_NO_ERROR_ON_MISMATCH=y CONFIG_DEBUG_SECTION_MISMATCH=y
 
       - name: Verify kernel and package diagnostic outputs
         run: |
           set -euo pipefail
-          test -s out/arch/arm64/boot/Image
-          test -s out/arch/arm64/boot/Image.gz
-          test -s out/arch/arm64/boot/Image.gz-dtb
+          OUT="${GITHUB_WORKSPACE}/out"
+          test -s "$OUT/arch/arm64/boot/Image"
+          test -s "$OUT/arch/arm64/boot/Image.gz"
+          test -s "$OUT/arch/arm64/boot/Image.gz-dtb"
           mkdir -p package
-          cp out/arch/arm64/boot/Image package/
-          cp out/arch/arm64/boot/Image.gz package/
-          cp out/arch/arm64/boot/Image.gz-dtb package/
-          cp out/.config package/kernel.config
-          cp out/System.map package/ 2>/dev/null || true
-          cp out/vmlinux package/ 2>/dev/null || true
+          cp "$OUT/arch/arm64/boot/Image" package/
+          cp "$OUT/arch/arm64/boot/Image.gz" package/
+          cp "$OUT/arch/arm64/boot/Image.gz-dtb" package/
+          cp "$OUT/.config" package/kernel.config
+          cp "$OUT/System.map" package/ 2>/dev/null || true
+          cp "$OUT/vmlinux" package/ 2>/dev/null || true
           {
             echo "AERIX Build33 baseline"
             echo "Kernel source: nandesh619/android_kernel_realme_server"
             echo "Kernel source commit: 02f1556da14b2bb4fe34413ac2713a9ecee4f802"
-            echo "Kernel release: $(make --no-print-directory -C kernel O=out ARCH=arm64 kernelrelease)"
+            echo "Kernel release: $(make --no-print-directory -C kernel O="$OUT" ARCH=arm64 kernelrelease)"
             echo "Build config script: source-pinned scripts/potatostation-config.sh"
             echo "KernelSU-Next: e5f5ec998de88b9fc43c62cff8f7ae12d3f4800a"
             clang/bin/clang --version | head -n 1
