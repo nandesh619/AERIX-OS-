@@ -71,6 +71,8 @@ jobs:
           require "CONFIG_EXT4_FS=y"
           require "CONFIG_SECCOMP=y"
           require "CONFIG_SECCOMP_FILTER=y"
+          require "CONFIG_SYSVIPC=y"
+          require "CONFIG_IPC_NS=y"
           {
             echo "## AERIX kernel config resolution"
             echo ""
@@ -78,7 +80,7 @@ jobs:
             echo "SELinux, OverlayFS, ext4 and seccomp baseline checks passed."
             echo ""
             echo "### Requested container symbols after Kconfig resolution"
-            for symbol in CGROUPS MEMCG BLK_CGROUP CGROUP_PIDS CGROUP_DEVICE CGROUP_NS USER_NS VETH BRIDGE BRIDGE_NETFILTER NF_NAT IP_NF_NAT NETFILTER_XT_MATCH_ADDRTYPE CFS_BANDWIDTH; do
+            for symbol in CGROUPS MEMCG BLK_CGROUP CGROUP_PIDS CGROUP_DEVICE USER_NS UTS_NS SYSVIPC POSIX_MQUEUE IPC_NS PID_NS NET_NS VETH BRIDGE BRIDGE_NETFILTER NF_NAT IP_NF_NAT NETFILTER_XT_MATCH_ADDRTYPE CFS_BANDWIDTH; do
               line=$(grep -E "^(CONFIG_${symbol}=|# CONFIG_${symbol} is not set)" "$CONFIG" || true)
               if [ -z "$line" ]; then line="CONFIG_${symbol}: absent"; fi
               echo "$line"
