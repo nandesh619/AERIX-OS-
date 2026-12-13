@@ -47,18 +47,18 @@ jobs:
           OUT="$RUNNER_TEMP/aerix-kernel-out"
           mkdir -p "$OUT"
           make -C "$KERNEL" O="$OUT" ARCH=arm64 RMP6768_defconfig
-          cp "$OUT/.config" "$OUT/.config.aerix-base"
+          cp "$OUT/.config" "$OUT/config-aerix-base"
           "$KERNEL/scripts/kconfig/merge_config.sh" -m -O "$OUT" \
-            "$OUT/.config.aerix-base" "$GITHUB_WORKSPACE/kernel/configs/aerix-container.fragment"
+            "$OUT/config-aerix-base" "$GITHUB_WORKSPACE/kernel/configs/aerix-container.fragment"
           make -C "$KERNEL" O="$OUT" ARCH=arm64 olddefconfig
-          cp "$OUT/.config" "$OUT/.config.aerix-resolved"
-          echo "Resolved kernel configuration at $OUT/.config.aerix-resolved"
+          cp "$OUT/.config" "$OUT/aerix-rmp6768-resolved.config"
+          echo "Resolved kernel configuration at $OUT/aerix-rmp6768-resolved.config"
 
-      - name: Audit required security and storage settings
+      - name: Audit required security, storage and container settings
         shell: bash
         run: |
           set -euo pipefail
-          CONFIG="$RUNNER_TEMP/aerix-kernel-out/.config.aerix-resolved"
+          CONFIG="$RUNNER_TEMP/aerix-kernel-out/aerix-rmp6768-resolved.config"
           require() {
             if ! grep -qx "$1" "$CONFIG"; then
               echo "::error::Required setting missing: $1"
@@ -78,18 +78,21 @@ jobs:
             echo "SELinux, OverlayFS, ext4 and seccomp baseline checks passed."
             echo ""
             echo "### Requested container symbols after Kconfig resolution"
-            for symbol in CGROUPS MEMCG BLK_CGROUP CGROUP_PIDS CGROUP_DEVICE CGROUP_NS USER_NS VETH BRIDGE BRIDGE_NETFILTER NF_NAT IP_NF_NAT NETFILTER_XT_MATCH_ADDRTYPE; do
-              grep -E "^(CONFIG_${symbol}=|# CONFIG_${symbol} is not set)" "$CONFIG" || echo "CONFIG_${symbol}: absent"
+            for symbol in CGROUPS MEMCG BLK_CGROUP CGROUP_PIDS CGROUP_DEVICE CGROUP_NS USER_NS VETH BRIDGE BRIDGE_NETFILTER NF_NAT IP_NF_NAT NETFILTER_XT_MATCH_ADDRTYPE CFS_BANDWIDTH; do
+              line=$(grep -E "^(CONFIG_${symbol}=|# CONFIG_${symbol} is not set)" "$CONFIG" || true)
+              if [ -z "$line" ]; then line="CONFIG_${symbol}: absent"; fi
+              echo "$line"
+              echo "$line" >> "$GITHUB_STEP_SUMMARY"
             done
             echo ""
             echo "This job validates Kconfig resolution only. It does not compile a kernel or prove Docker runtime compatibility."
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload resolved config and audit
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: aerix-rmp6768-resolved-kernel-config
-          path: ${{ runner.temp }}/aerix-kernel-out/.config.aerix-resolved
-          if-no-files-found: warn
+          path: ${{ runner.temp }}/aerix-kernel-out/aerix-rmp6768-resolved.config
+          if-no-files-found: error
           retention-days: 7
