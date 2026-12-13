@@ -15,8 +15,8 @@ mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 mem_gb=$((mem_kb / 1024 / 1024))
 
 echo "Available disk: ${avail_gb} GiB; RAM: ${mem_gb} GiB"
-if (( avail_gb < ${AERIX_MIN_FREE_GB:-350} )); then
-  echo "Insufficient free disk for a safe full Android build. Need at least 350 GiB free." >&2
+if (( avail_gb < ${AERIX_MIN_FREE_GB:-400} )); then
+  echo "Insufficient free disk for a safe full Android build. Need at least 400 GiB free." >&2
   exit 2
 fi
 if (( mem_gb < ${AERIX_MIN_RAM_GB:-16} )); then
