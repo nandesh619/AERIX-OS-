@@ -1,0 +1,95 @@
+name: AERIX kernel config CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kernel/configs/**"
+      - "scripts/**"
+      - ".github/workflows/kernel-config-ci.yml"
+      - "manifests/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "kernel/configs/**"
+      - "scripts/**"
+      - ".github/workflows/kernel-config-ci.yml"
+      - "manifests/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-rmp6768-kernel-config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout AERIX project
+        uses: actions/checkout@v4
+
+      - name: Install kernel config dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex libssl-dev libelf-dev python3 rsync
+
+      - name: Fetch candidate RMP6768 kernel source
+        run: |
+          git clone --depth=1 --branch arrow-13.1 \
+            https://github.com/Realme-Pad-Dev/android_kernel_realme_RMP6768.git \
+            "$RUNNER_TEMP/RMP6768-kernel"
+
+      - name: Resolve base defconfig and AERIX fragment
+        shell: bash
+        run: |
+          set -euo pipefail
+          KERNEL="$RUNNER_TEMP/RMP6768-kernel"
+          OUT="$RUNNER_TEMP/aerix-kernel-out"
+          mkdir -p "$OUT"
+          make -C "$KERNEL" O="$OUT" ARCH=arm64 RMP6768_defconfig
+          cp "$OUT/.config" "$OUT/.config.aerix-base"
+          "$KERNEL/scripts/kconfig/merge_config.sh" -m -O "$OUT" \
+            "$OUT/.config.aerix-base" "$GITHUB_WORKSPACE/kernel/configs/aerix-container.fragment"
+          make -C "$KERNEL" O="$OUT" ARCH=arm64 olddefconfig
+          cp "$OUT/.config" "$OUT/.config.aerix-resolved"
+          echo "Resolved kernel configuration at $OUT/.config.aerix-resolved"
+
+      - name: Audit required security and storage settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          CONFIG="$RUNNER_TEMP/aerix-kernel-out/.config.aerix-resolved"
+          require() {
+            if ! grep -qx "$1" "$CONFIG"; then
+              echo "::error::Required setting missing: $1"
+              exit 1
+            fi
+          }
+          require "CONFIG_SECURITY_SELINUX=y"
+          require "CONFIG_DEFAULT_SECURITY_SELINUX=y"
+          require "CONFIG_OVERLAY_FS=y"
+          require "CONFIG_EXT4_FS=y"
+          require "CONFIG_SECCOMP=y"
+          require "CONFIG_SECCOMP_FILTER=y"
+          {
+            echo "## AERIX kernel config resolution"
+            echo ""
+            echo "Base: RMP6768_defconfig from Realme-Pad-Dev/android_kernel_realme_RMP6768 (arrow-13.1)"
+            echo "SELinux, OverlayFS, ext4 and seccomp baseline checks passed."
+            echo ""
+            echo "### Requested container symbols after Kconfig resolution"
+            for symbol in CGROUPS MEMCG BLK_CGROUP CGROUP_PIDS CGROUP_DEVICE CGROUP_NS USER_NS VETH BRIDGE BRIDGE_NETFILTER NF_NAT IP_NF_NAT NETFILTER_XT_MATCH_ADDRTYPE; do
+              grep -E "^(CONFIG_${symbol}=|# CONFIG_${symbol} is not set)" "$CONFIG" || echo "CONFIG_${symbol}: absent"
+            done
+            echo ""
+            echo "This job validates Kconfig resolution only. It does not compile a kernel or prove Docker runtime compatibility."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload resolved config and audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerix-rmp6768-resolved-kernel-config
+          path: ${{ runner.temp }}/aerix-kernel-out/.config.aerix-resolved
+          if-no-files-found: warn
+          retention-days: 7
