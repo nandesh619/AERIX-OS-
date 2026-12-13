@@ -1,0 +1,109 @@
+name: AERIX RMP6768 kernel build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "kernel/configs/**"
+      - ".github/workflows/kernel-build-ci.yml"
+      - "scripts/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "kernel/configs/**"
+      - ".github/workflows/kernel-build-ci.yml"
+      - "scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-rmp6768-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Checkout AERIX project
+        uses: actions/checkout@v4
+
+      - name: Install kernel build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex libssl-dev libelf-dev python3 rsync gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Fetch candidate RMP6768 kernel source
+        run: |
+          git clone --depth=1 --branch arrow-13.1 \
+            https://github.com/Realme-Pad-Dev/android_kernel_realme_RMP6768.git \
+            "$RUNNER_TEMP/RMP6768-kernel"
+
+      - name: Fetch Android Clang r487747
+        run: |
+          git clone --depth=1 \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
+            "$RUNNER_TEMP/android-clang"
+          test -x "$RUNNER_TEMP/android-clang/clang-r487747/bin/clang"
+          "$RUNNER_TEMP/android-clang/clang-r487747/bin/clang" --version
+
+      - name: Configure and compile kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          KERNEL="$RUNNER_TEMP/RMP6768-kernel"
+          OUT="$RUNNER_TEMP/aerix-kernel-out"
+          CLANG="$RUNNER_TEMP/android-clang/clang-r487747/bin"
+          mkdir -p "$OUT"
+          export PATH="$CLANG:$PATH"
+          make -C "$KERNEL" O="$OUT" ARCH=arm64 SUBARCH=arm64 \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            RMP6768_defconfig
+          cp "$OUT/.config" "$OUT/config-aerix-base"
+          "$KERNEL/scripts/kconfig/merge_config.sh" -m -O "$OUT" \
+            "$OUT/config-aerix-base" "$GITHUB_WORKSPACE/kernel/configs/aerix-container.fragment"
+          make -C "$KERNEL" O="$OUT" ARCH=arm64 SUBARCH=arm64 \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- olddefconfig
+          require() {
+            grep -qx "$1" "$OUT/.config" || {
+              echo "::error::Required config missing: $1"
+              exit 1
+            }
+          }
+          require "CONFIG_SECURITY_SELINUX=y"
+          require "CONFIG_SECURITY_SELINUX_DEVELOP=y"
+          require "CONFIG_DEFAULT_SECURITY_SELINUX=y"
+          require "CONFIG_IPC_NS=y"
+          require "CONFIG_OVERLAY_FS=y"
+          require "CONFIG_EXT4_FS=y"
+          make -C "$KERNEL" O="$OUT" ARCH=arm64 SUBARCH=arm64 \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            -j2 Image.gz dtbs modules
+
+      - name: Verify kernel outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/aerix-kernel-out"
+          find "$OUT/arch/arm64/boot" -maxdepth 2 -type f -printf '%p %s bytes\\n' | tee "$RUNNER_TEMP/kernel-output-manifest.txt"
+          test -s "$OUT/arch/arm64/boot/Image.gz"
+          test -d "$OUT/arch/arm64/boot/dts"
+          cp "$OUT/.config" "$RUNNER_TEMP/aerix-rmp6768-kernel.config"
+          sha256sum "$OUT/arch/arm64/boot/Image.gz" "$RUNNER_TEMP/aerix-rmp6768-kernel.config" | tee "$RUNNER_TEMP/kernel-sha256.txt"
+
+      - name: Upload experimental kernel artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aerix-rmp6768-kernel-experimental
+          path: |
+            ${{ runner.temp }}/aerix-kernel-out/arch/arm64/boot/Image.gz
+            ${{ runner.temp }}/aerix-rmp6768-kernel.config
+            ${{ runner.temp }}/kernel-output-manifest.txt
+            ${{ runner.temp }}/kernel-sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
