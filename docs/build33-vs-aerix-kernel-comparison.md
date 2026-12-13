@@ -64,3 +64,6 @@ The AERIX fragment already requested the core namespaces, cgroups, veth, bridge,
 `.github/workflows/aerix-build33-kernel.yml` checks out the exact Build33 kernel commit, uses the Build33 Clang/GCC toolchains, integrates the pinned KernelSU-Next legacy source, invokes the source-pinned Build33 config script, compiles the kernel and uploads checksum-verified diagnostic outputs. This makes the next AERIX build reproducible against the known-good Build33 baseline.
 
 It intentionally does not create a boot image or flashable ZIP. A later AERIX feature change must be applied as a separate patch, then built and compared against this baseline. Do not flash until the exact installed ROM boot image, partition layout, AVB state and recovery path have been verified and the kernel has been tested on the device.
+
+
+The baseline workflow is pinned to the Build33 kernel source commit and Build33 toolchain revisions so future builds do not silently drift with upstream branch updates.
