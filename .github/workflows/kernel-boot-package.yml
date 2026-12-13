@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       base_boot_url:
-        description: "Direct download URL for the exact installed ROM boot.img (upload as a private/restricted release asset or trusted file host)"
+        description: "HTTPS direct-download URL for the exact installed ROM boot.img; use private storage"
         required: true
         type: string
       base_boot_sha256:
-        description: "SHA-256 of the original boot.img"
+        description: "SHA-256 of that original boot.img"
         required: true
         type: string
       confirm_device:
-        description: "Type RMP6768 to confirm the target device"
+        description: "Type RMP6768"
         required: true
         type: string
 
@@ -28,7 +28,7 @@ jobs:
       - name: Checkout AERIX project
         uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential flex libssl-dev libelf-dev python3 rsync gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
@@ -40,16 +40,20 @@ jobs:
           EXPECTED_SHA: ${{ inputs.base_boot_sha256 }}
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 "$BOOT_URL" -o "$RUNNER_TEMP/original-boot.img"
+          case "$BOOT_URL" in https://*) ;; *) echo "::error::Only HTTPS boot-image URLs are accepted"; exit 1;; esac
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "::error::Invalid SHA-256"; exit 1; }
+          curl --fail --location --retry 3 --proto '=https' --tlsv1.2 "$BOOT_URL" -o "$RUNNER_TEMP/original-boot.img"
           echo "$EXPECTED_SHA  $RUNNER_TEMP/original-boot.img" | sha256sum --check
-          file "$RUNNER_TEMP/original-boot.img"
           python3 scripts/boot-image-metadata.py "$RUNNER_TEMP/original-boot.img" "$GITHUB_ENV"
 
-      - name: Fetch candidate RMP6768 kernel source and matching Clang
+      - name: Fetch kernel source and Android Clang
+        shell: bash
         run: |
+          set -euo pipefail
           git clone --depth=1 --branch arrow-13.1 https://github.com/Realme-Pad-Dev/android_kernel_realme_RMP6768.git "$RUNNER_TEMP/RMP6768-kernel"
           git clone --depth=1 https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 "$RUNNER_TEMP/android-clang"
           test -x "$RUNNER_TEMP/android-clang/clang-r487747/bin/clang"
+          "$RUNNER_TEMP/android-clang/clang-r487747/bin/clang" --version
 
       - name: Configure and compile AERIX kernel
         shell: bash
@@ -57,9 +61,8 @@ jobs:
           set -euo pipefail
           KERNEL="$RUNNER_TEMP/RMP6768-kernel"
           OUT="$RUNNER_TEMP/aerix-kernel-out"
-          CLANG="$RUNNER_TEMP/android-clang/clang-r487747/bin"
+          export PATH="$RUNNER_TEMP/android-clang/clang-r487747/bin:$PATH"
           mkdir -p "$OUT"
-          export PATH="$CLANG:$PATH"
           make -C "$KERNEL" O="$OUT" ARCH=arm64 SUBARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- RMP6768_defconfig
           cp "$OUT/.config" "$OUT/config-aerix-base"
           "$KERNEL/scripts/kconfig/merge_config.sh" -m -O "$OUT" "$OUT/config-aerix-base" "$GITHUB_WORKSPACE/kernel/configs/aerix-container.fragment"
@@ -77,64 +80,52 @@ jobs:
           make -C "$KERNEL" O="$OUT" ARCH=arm64 SUBARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- -j2 Image.gz dtbs modules
           test -s "$OUT/arch/arm64/boot/Image.gz"
 
-      - name: Inspect base boot image and unpack components
+      - name: Unpack original boot image
         shell: bash
         run: |
           set -euo pipefail
           git clone --depth=1 https://android.googlesource.com/platform/system/tools/mkbootimg "$RUNNER_TEMP/mkbootimg-tools"
           python3 "$RUNNER_TEMP/mkbootimg-tools/unpack_bootimg.py" --boot_img "$RUNNER_TEMP/original-boot.img" --out "$RUNNER_TEMP/base-boot"
           test -s "$RUNNER_TEMP/base-boot/ramdisk"
-          test -s "$RUNNER_TEMP/base-boot/kernel"
-          test -s "$RUNNER_TEMP/base-boot/ramdisk"
           test -s "$RUNNER_TEMP/base-boot/dtb"
-          echo "Base image components:"
-          find "$RUNNER_TEMP/base-boot" -maxdepth 1 -type f -printf '%f %s bytes\\n'
-          echo "Original ramdisk and DTB will be retained byte-for-byte."
+          echo "Original ramdisk and DTB extracted for preservation."
 
-      - name: Repack boot image using extracted original metadata
+      - name: Repack and verify experimental boot image
         shell: bash
         run: |
           set -euo pipefail
           TOOLS="$RUNNER_TEMP/mkbootimg-tools"
           BASE="$RUNNER_TEMP/base-boot"
           OUT="$RUNNER_TEMP/aerix-kernel-out"
-          python3 "$TOOLS/mkbootimg.py" \\
-            --kernel "$OUT/arch/arm64/boot/Image.gz" \\
-            --ramdisk "$BASE/ramdisk" \\
-            --base 0 \\
-            --kernel_offset "$AERIX_KERNEL_ADDR" \\
-            --ramdisk_offset "$AERIX_RAMDISK_ADDR" \\
-            --tags_offset "$AERIX_TAGS_ADDR" \\
-            --dtb_offset "$AERIX_DTB_ADDR" \\
-            --pagesize "$AERIX_PAGE_SIZE" \\
-            --header_version 2 \\
-            --os_version "$AERIX_OS_VERSION" \\
-            --os_patch_level "$AERIX_OS_PATCH_LEVEL" \\
-            --board "$AERIX_BOARD" \\
-            --cmdline "$AERIX_CMDLINE" \\
-            --dtb "$BASE/dtb" \\
+          python3 "$TOOLS/mkbootimg.py" \
+            --kernel "$OUT/arch/arm64/boot/Image.gz" \
+            --ramdisk "$BASE/ramdisk" \
+            --base 0 \
+            --kernel_offset "$AERIX_KERNEL_ADDR" \
+            --ramdisk_offset "$AERIX_RAMDISK_ADDR" \
+            --tags_offset "$AERIX_TAGS_ADDR" \
+            --dtb_offset "$AERIX_DTB_ADDR" \
+            --pagesize "$AERIX_PAGE_SIZE" \
+            --header_version 2 \
+            --os_version "$AERIX_OS_VERSION" \
+            --os_patch_level "$AERIX_OS_PATCH_LEVEL" \
+            --board "$AERIX_BOARD" \
+            --cmdline "$AERIX_CMDLINE" \
+            --dtb "$BASE/dtb" \
             --output "$RUNNER_TEMP/aerix-boot.img"
           test -s "$RUNNER_TEMP/aerix-boot.img"
           python3 "$TOOLS/unpack_bootimg.py" --boot_img "$RUNNER_TEMP/aerix-boot.img" --out "$RUNNER_TEMP/repacked-boot"
           cmp "$BASE/ramdisk" "$RUNNER_TEMP/repacked-boot/ramdisk"
           cmp "$BASE/dtb" "$RUNNER_TEMP/repacked-boot/dtb"
-          if [ "$(stat -c %s "$RUNNER_TEMP/aerix-boot.img")" -gt 33554432 ]; then
-            echo "::error::Repacked boot image exceeds the 32 MiB boot partition size."
-            exit 1
-          fi
+          test "$(stat -c %s "$RUNNER_TEMP/aerix-boot.img")" -le 33554432
           python3 scripts/boot-image-metadata.py "$RUNNER_TEMP/aerix-boot.img" "$RUNNER_TEMP/repacked.env"
-          grep -Fx "AERIX_CMDLINE=$AERIX_CMDLINE" "$RUNNER_TEMP/repacked.env"
-          grep -Fx "AERIX_OS_VERSION=$AERIX_OS_VERSION" "$RUNNER_TEMP/repacked.env"
-          grep -Fx "AERIX_OS_PATCH_LEVEL=$AERIX_OS_PATCH_LEVEL" "$RUNNER_TEMP/repacked.env"
-          grep -Fx "AERIX_KERNEL_ADDR=$AERIX_KERNEL_ADDR" "$RUNNER_TEMP/repacked.env"
-          grep -Fx "AERIX_RAMDISK_ADDR=$AERIX_RAMDISK_ADDR" "$RUNNER_TEMP/repacked.env"
-          grep -Fx "AERIX_TAGS_ADDR=$AERIX_TAGS_ADDR" "$RUNNER_TEMP/repacked.env"
-          grep -Fx "AERIX_DTB_ADDR=$AERIX_DTB_ADDR" "$RUNNER_TEMP/repacked.env"
-          file "$RUNNER_TEMP/aerix-boot.img"
+          for key in AERIX_CMDLINE AERIX_OS_VERSION AERIX_OS_PATCH_LEVEL AERIX_KERNEL_ADDR AERIX_RAMDISK_ADDR AERIX_TAGS_ADDR AERIX_DTB_ADDR AERIX_PAGE_SIZE; do
+            grep -Fqx "$key=${!key}" "$RUNNER_TEMP/repacked.env"
+          done
           sha256sum "$RUNNER_TEMP/aerix-boot.img" | tee "$RUNNER_TEMP/aerix-boot.sha256"
 
       - name: Upload experimental artifacts
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: aerix-rmp6768-experimental-boot
@@ -143,5 +134,5 @@ jobs:
             ${{ runner.temp }}/aerix-boot.sha256
             ${{ runner.temp }}/aerix-kernel-out/.config
             ${{ runner.temp }}/aerix-kernel-out/arch/arm64/boot/Image.gz
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
